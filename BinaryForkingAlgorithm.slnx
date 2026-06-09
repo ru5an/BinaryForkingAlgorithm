@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="BinaryForkingAlgorithm/BinaryForkingAlgorithm.vcxproj" Id="f3a46984-ad33-452f-be18-9d0b4cf58e0f" />
+</Solution>
