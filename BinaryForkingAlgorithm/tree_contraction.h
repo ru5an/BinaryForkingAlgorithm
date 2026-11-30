@@ -44,9 +44,9 @@ struct TreeNode {
     int right = -1;
     bool is_left_child = false;
 
-    int priority = -1;    // випадковий пріоритет листка у [0, n-1]
-    int M = -1;           // максимальне число (найнижчий пріоритет) у піддереві
-    int L = -1;           // мітка спарювання L(v) = min(M(left), M(right))
+    int64_t priority = -1; // випадковий пріоритет листка
+    int64_t M = -1;        // максимальне число (найнижчий пріоритет) у піддереві
+    int64_t L = -1;        // мітка спарювання L(v) = min(M(left), M(right))
 
     LinearFunc func;      // накопичена функція f_v(x) = a*x + b
     std::atomic<int> remaining_deps{0};
