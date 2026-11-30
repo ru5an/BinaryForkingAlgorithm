@@ -1,8 +1,10 @@
 #include "set_set_operations.h"
 
-#include <cmath>        
-#include <algorithm>    
-#include <utility>      
+#include <cmath>
+#include <cstdint>
+#include <algorithm>
+#include <iterator>
+#include <utility>
 #include <stdexcept>
 #include <tbb/tbb.h>
 
@@ -215,7 +217,7 @@ std::shared_ptr<WbbNode> base_case_intersection(std::shared_ptr<const WbbNode> T
         }
     };
     Collector{ T1, common }.collect(Collector{ T1, common }, T2);
-    return build_balanced_from_sorted(common, 0, common.size());
+    return build_balanced_from_sorted(common, 0, static_cast<int>(common.size()));
 }
 
 std::shared_ptr<WbbNode> base_case_difference(std::shared_ptr<const WbbNode> T1, std::shared_ptr<const WbbNode> T2, bool t1_minus_t2) {
@@ -229,14 +231,14 @@ std::shared_ptr<WbbNode> base_case_difference(std::shared_ptr<const WbbNode> T1,
     else {
         std::set_difference(t2_elements.begin(), t2_elements.end(), t1_elements.begin(), t1_elements.end(), std::back_inserter(result));
     }
-    return build_balanced_from_sorted(result, 0, result.size());
+    return build_balanced_from_sorted(result, 0, static_cast<int>(result.size()));
 }
 
 std::shared_ptr<WbbNode> base_case_union(std::shared_ptr<const WbbNode> T1, std::shared_ptr<const WbbNode> T2) {
     std::vector<int> t1_elements, t2_elements, merged;
     flatten_tree(T1, t1_elements); flatten_tree(T2, t2_elements);
     std::set_union(t1_elements.begin(), t1_elements.end(), t2_elements.begin(), t2_elements.end(), std::back_inserter(merged));
-    return build_balanced_from_sorted(merged, 0, merged.size());
+    return build_balanced_from_sorted(merged, 0, static_cast<int>(merged.size()));
 }
 
 std::shared_ptr<WbbNode> base_case(std::shared_ptr<const WbbNode> T1, std::shared_ptr<const WbbNode> T2, SetOperation op) {
@@ -263,7 +265,7 @@ std::pair<std::shared_ptr<WbbNode>, std::shared_ptr<WbbNode>> flatten_and_recons
         int last_key = elements.back(); elements.pop_back();
         ext_element = std::make_shared<WbbNode>(); ext_element->key = last_key;
     }
-    return std::make_pair(build_balanced_from_sorted(elements, 0, elements.size()), ext_element);
+    return std::make_pair(build_balanced_from_sorted(elements, 0, static_cast<int>(elements.size())), ext_element);
 }
 
 std::shared_ptr<WbbNode> connect(std::shared_ptr<WbbNode> left, std::shared_ptr<WbbNode> root, std::shared_ptr<WbbNode> right) {
@@ -311,7 +313,7 @@ std::pair<std::shared_ptr<WbbNode>, std::shared_ptr<WbbNode>> assemble_and_rotat
 std::shared_ptr<WbbNode> build_skeleton(
     const std::vector<std::shared_ptr<WbbNode>>& chunks,
     const std::vector<int>& splitters,
-    const std::vector<bool>& splitters_tomb,
+    const std::vector<uint8_t>& splitters_tomb,
     size_t c_low, size_t c_high,
     size_t s_low, size_t s_high)
 {
@@ -322,7 +324,7 @@ std::shared_ptr<WbbNode> build_skeleton(
 
     auto root = std::make_shared<WbbNode>();
     root->key = splitters[s_mid];
-    root->is_tomb = splitters_tomb[s_mid]; // Застосовуємо вирахуваний статус гробниці 
+    root->is_tomb = (splitters_tomb[s_mid] != 0);
 
     root->left = build_skeleton(chunks, splitters, splitters_tomb, c_low, c_mid, s_low, s_mid - 1);
     root->right = build_skeleton(chunks, splitters, splitters_tomb, c_mid + 1, c_high, s_mid + 1, s_high);
@@ -332,13 +334,12 @@ std::shared_ptr<WbbNode> build_skeleton(
     return root;
 }
 
-std::shared_ptr<WbbNode> connect_chunks(const std::vector<std::shared_ptr<WbbNode>>& chunks, const std::vector<int>& splitters, const std::vector<bool>& splitters_tomb) {
+std::shared_ptr<WbbNode> connect_chunks(const std::vector<std::shared_ptr<WbbNode>>& chunks, const std::vector<int>& splitters, const std::vector<uint8_t>& splitters_tomb) {
     if (chunks.empty()) return nullptr;
     return build_skeleton(chunks, splitters, splitters_tomb, 0, chunks.size() - 1, 1, splitters.size() - 2);
 }
 
 std::shared_ptr<WbbNode> sketch(std::shared_ptr<WbbNode> T1, std::shared_ptr<WbbNode> T2, SetOperation op) {
-    // ОПЕРАЦІЙНО-ЗАЛЕЖНІ КРАЙОВІ УМОВИ [cite: 429, 430]
     if (!T1) {
         if (op == SetOperation::Union || op == SetOperation::Difference_T2_T1) return T2;
         return nullptr;
@@ -355,22 +356,22 @@ std::shared_ptr<WbbNode> sketch(std::shared_ptr<WbbNode> T1, std::shared_ptr<Wbb
         return base_case(T1, T2, op);
     }
 
-    size_t d = 1 << static_cast<size_t>(std::ceil(std::log2(std::sqrt(static_cast<double>(m_prime + n_prime)))));
+    size_t d = size_t(1) << static_cast<size_t>(std::ceil(std::log2(std::sqrt(static_cast<double>(m_prime + n_prime)))));
     size_t b = (m_prime + n_prime) / d;
 
     std::vector<int> splitters = find_splitters(T1, T2, d, b);
-    std::vector<bool> splitters_tomb(d + 1, false);
+    std::vector<uint8_t> splitters_tomb(d + 1, 0);
 
     tbb::parallel_for(size_t(1), d, [&](size_t i) {
         int key = splitters[i];
         if (op == SetOperation::Intersection) {
-            splitters_tomb[i] = !(contains(T1, key) && contains(T2, key));
+            splitters_tomb[i] = !(contains(T1, key) && contains(T2, key)) ? 1 : 0;
         }
         else if (op == SetOperation::Difference_T1_T2) {
-            splitters_tomb[i] = contains(T2, key);
+            splitters_tomb[i] = contains(T2, key) ? 1 : 0;
         }
         else if (op == SetOperation::Difference_T2_T1) {
-            splitters_tomb[i] = contains(T1, key);
+            splitters_tomb[i] = contains(T1, key) ? 1 : 0;
         }
         });
 

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <chrono>
 #include <random>
 #include <memory>
 
@@ -10,7 +11,7 @@
 uint64_t hash_combine(uint64_t x) {
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
     x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);;
+    return x ^ (x >> 31);
 }
 
 void comparison_sort(std::vector<int>& A, const SortConfig& config) {

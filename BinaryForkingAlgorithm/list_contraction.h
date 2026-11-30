@@ -13,8 +13,8 @@ struct Node {
     Node* next = nullptr;
     std::atomic<int> flag{ 0 };
 
-    int rank_next = 0;
-    int rank_prev = 0;
+    uint64_t rank_next = 0;
+    uint64_t rank_prev = 0;
 
     uint64_t weight_next = 1;
     uint64_t weight_prev = 1;
