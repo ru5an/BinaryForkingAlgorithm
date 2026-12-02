@@ -77,6 +77,9 @@ void test_random_permutation(std::vector<BenchmarkRow>& summary) {
     build_dependency_tree(n_demo, demo_nodes);
 
     std::cout << "[1.1] Функціональний тест (n = " << n_demo << "):\n";
+    std::cout << "  Початковий масив:      ";
+    for (int x : demo_arr) std::cout << x << " ";
+    std::cout << "\n";
     std::cout << "  Дерево залежностей:\n";
     print_permutation_tree(demo_nodes);
 
@@ -572,6 +575,8 @@ void test_set_set_operations(std::vector<BenchmarkRow>& summary) {
     assert(demo_ok);
 
     std::cout << "[5.1] Контрольний приклад (|S1| = 10, |S2| = 6):\n";
+    std::cout << "  S1:         "; for (int x : setA) std::cout << x << " "; std::cout << "\n";
+    std::cout << "  S2:         "; for (int x : setB) std::cout << x << " "; std::cout << "\n";
     std::cout << "  Перетин:    "; for (int x : par_inter) std::cout << x << " "; std::cout << "\n";
     std::cout << "  Об'єднання: "; for (int x : par_union) std::cout << x << " "; std::cout << "\n";
     std::cout << "  Різниця:    "; for (int x : par_diff) std::cout << x << " "; std::cout << "\n";

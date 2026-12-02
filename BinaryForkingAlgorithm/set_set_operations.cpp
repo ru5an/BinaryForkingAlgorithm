@@ -177,14 +177,18 @@ std::shared_ptr<WbbNode> rebalance_by_rotation(std::shared_ptr<WbbNode> T) {
     if (lw < WBB_ALPHA_PARAM * w && T->right) {
         size_t r_lw = T->right->left ? T->right->left->weight : 1;
         if (r_lw >= (1.0 - WBB_ALPHA_PARAM) * T->right->weight) {
-            T->right = rotate_right(T->right);
+            auto copy = std::make_shared<WbbNode>(*T);
+            copy->right = rotate_right(copy->right);
+            return rotate_left(copy);
         }
         return rotate_left(T);
     }
     if (rw < WBB_ALPHA_PARAM * w && T->left) {
         size_t l_rw = T->left->right ? T->left->right->weight : 1;
         if (l_rw >= (1.0 - WBB_ALPHA_PARAM) * T->left->weight) {
-            T->left = rotate_left(T->left);
+            auto copy = std::make_shared<WbbNode>(*T);
+            copy->left = rotate_left(copy->left);
+            return rotate_right(copy);
         }
         return rotate_right(T);
     }
@@ -233,15 +237,17 @@ std::vector<int> find_splitters(const WbbNode* T1, const WbbNode* T2, size_t d, 
 }
 
 std::shared_ptr<WbbNode> base_case_intersection(const WbbNode* T1, const WbbNode* T2) {
+    const WbbNode* small = (effective_size_raw(T1) < effective_size_raw(T2)) ? T1 : T2;
+    const WbbNode* large = (small == T1) ? T2 : T1;
     std::vector<int> common;
-    common.reserve(effective_size_raw(T2));
+    common.reserve(effective_size_raw(small));
     auto collect = [&](auto&& self, const WbbNode* n) -> void {
         if (!n) return;
         self(self, n->left.get());
-        if (!n->is_tomb && contains_raw(T1, n->key)) common.push_back(n->key);
+        if (!n->is_tomb && contains_raw(large, n->key)) common.push_back(n->key);
         self(self, n->right.get());
     };
-    collect(collect, T2);
+    collect(collect, small);
     return build_balanced_from_sorted(common, 0, static_cast<int>(common.size()));
 }
 
@@ -327,7 +333,7 @@ std::pair<std::shared_ptr<WbbNode>, std::shared_ptr<WbbNode>> assemble_and_rotat
     std::shared_ptr<WbbNode> T;
     std::shared_ptr<WbbNode> e;
 
-    if (effective_size_raw(T_r.get()) == 0 && last) {
+    if (last && !e_r) {
         T = std::move(T_l);
         e = T_prime->is_tomb ? std::move(e_l) : T_prime;
     } else {
@@ -367,13 +373,17 @@ std::shared_ptr<WbbNode> sketch(const std::shared_ptr<WbbNode>& T1, const std::s
 
     size_t n_prime = T1->weight - 1;
     size_t m_prime = T2->weight - 1;
+    size_t total = m_prime + n_prime;
 
-    if (m_prime < std::sqrt(static_cast<double>(n_prime + m_prime))) {
+    if (std::min(n_prime, m_prime) < std::sqrt(static_cast<double>(total))) {
         return base_case(T1.get(), T2.get(), op);
     }
 
-    size_t d = size_t(1) << static_cast<size_t>(std::ceil(std::log2(std::sqrt(static_cast<double>(m_prime + n_prime)))));
-    size_t b = (m_prime + n_prime) / d;
+    size_t d = size_t(1) << static_cast<size_t>(std::ceil(std::log2(std::sqrt(static_cast<double>(total)))));
+    size_t b = total / d;
+    if (d < 2 || b < 2) {
+        return base_case(T1.get(), T2.get(), op);
+    }
 
     std::vector<int> splitters = find_splitters(T1.get(), T2.get(), d, b);
     std::vector<uint8_t> splitters_tomb(d + 1, 0);
@@ -397,8 +407,18 @@ std::shared_ptr<WbbNode> sketch(const std::shared_ptr<WbbNode>& T1, const std::s
 
     std::vector<std::shared_ptr<WbbNode>> chunks(d);
     auto process_chunk = [&](size_t i) {
-        auto T1_i = persistent_split_range(T1, splitters[i], splitters[i + 1]);
-        auto T2_i = persistent_split_range(T2, splitters[i], splitters[i + 1]);
+        std::shared_ptr<WbbNode> T1_i;
+        std::shared_ptr<WbbNode> T2_i;
+        if (i == 0) {
+            T1_i = persistent_split(T1, splitters[1]).first;
+            T2_i = persistent_split(T2, splitters[1]).first;
+        } else if (i + 1 == d) {
+            T1_i = persistent_split(T1, splitters[d - 1]).second;
+            T2_i = persistent_split(T2, splitters[d - 1]).second;
+        } else {
+            T1_i = persistent_split_range(T1, splitters[i], splitters[i + 1]);
+            T2_i = persistent_split_range(T2, splitters[i], splitters[i + 1]);
+        }
         chunks[i] = sketch(T1_i, T2_i, op);
     };
 
@@ -455,7 +475,8 @@ std::shared_ptr<WbbNode> parallel_set_operation(
     std::shared_ptr<WbbNode> T1,
     std::shared_ptr<WbbNode> T2,
     SetOperation op) {
-    if (op != SetOperation::Difference_T1_T2 && (effective_size_raw(T1.get()) < effective_size_raw(T2.get()))) {
+    if ((op == SetOperation::Intersection || op == SetOperation::Union) &&
+        (effective_size_raw(T1.get()) < effective_size_raw(T2.get()))) {
         std::swap(T1, T2);
     }
     auto sketch_tree = sketch(T1, T2, op);
