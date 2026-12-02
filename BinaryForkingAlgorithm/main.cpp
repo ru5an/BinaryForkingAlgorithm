@@ -645,7 +645,7 @@ void test_set_set_operations(std::vector<BenchmarkRow>& summary) {
     auto treeBalA = build_balanced_from_sorted(balA, 0, static_cast<int>(balA.size()));
     auto treeBalB = build_balanced_from_sorted(balB, 0, static_cast<int>(balB.size()));
 
-    std::vector<int> stl_bal_inter;
+    std::vector<int> stl_bal_inter, stl_bal_union, stl_bal_diff;
     auto tsb0 = Clock::now();
     std::set_intersection(balA.begin(), balA.end(), balB.begin(), balB.end(), std::back_inserter(stl_bal_inter));
     auto tsb1 = Clock::now();
@@ -658,16 +658,41 @@ void test_set_set_operations(std::vector<BenchmarkRow>& summary) {
 
     std::vector<int> check_bal_inter;
     flatten_tree(par_bal_tree, check_bal_inter);
-    bool bal_ok = (check_bal_inter == stl_bal_inter);
-    assert(bal_ok);
+    bool bal_inter_ok = (check_bal_inter == stl_bal_inter);
+    assert(bal_inter_ok);
+
+    std::set_union(balA.begin(), balA.end(), balB.begin(), balB.end(), std::back_inserter(stl_bal_union));
+    auto tpbu0 = Clock::now();
+    auto par_bal_union_tree = parallel_set_operation(treeBalA, treeBalB, SetOperation::Union);
+    auto tpbu1 = Clock::now();
+    double par_bal_union_ms = elapsed_ms(tpbu0, tpbu1);
+    std::vector<int> check_bal_union;
+    flatten_tree(par_bal_union_tree, check_bal_union);
+    bool bal_union_ok = (check_bal_union == stl_bal_union);
+    assert(bal_union_ok);
+
+    std::set_difference(balA.begin(), balA.end(), balB.begin(), balB.end(), std::back_inserter(stl_bal_diff));
+    auto tpbd0 = Clock::now();
+    auto par_bal_diff_tree = parallel_set_operation(treeBalA, treeBalB, SetOperation::Difference_T1_T2);
+    auto tpbd1 = Clock::now();
+    double par_bal_diff_ms = elapsed_ms(tpbd0, tpbd1);
+    std::vector<int> check_bal_diff;
+    flatten_tree(par_bal_diff_tree, check_bal_diff);
+    bool bal_diff_ok = (check_bal_diff == stl_bal_diff);
+    assert(bal_diff_ok);
 
     std::cout << "[5.3] Збалансований режим (|S1| = " << balA.size()
               << ", |S2| = " << balB.size() << "):\n";
-    std::cout << "  Перетин: STL=" << stl_bal_ms << " мс | WBB-паралельно=" << par_bal_ms
-              << " мс (спільних: " << check_bal_inter.size() << ") | Збіг з STL: " << status_tag(bal_ok) << "\n";
+    std::cout << "  Перетин:    STL=" << stl_bal_ms << " мс | WBB-паралельно=" << par_bal_ms
+              << " мс (спільних: " << check_bal_inter.size() << ") " << short_status_tag(bal_inter_ok) << "\n";
+    std::cout << "  Об'єднання: WBB-паралельно=" << par_bal_union_ms
+              << " мс (всього: " << check_bal_union.size() << ") " << short_status_tag(bal_union_ok) << "\n";
+    std::cout << "  Різниця:    WBB-паралельно=" << par_bal_diff_ms
+              << " мс (залишилось: " << check_bal_diff.size() << ") " << short_status_tag(bal_diff_ok) << "\n";
 
     summary.push_back({
-        "Перетин множин (m ~ n)", "50k vs 50k", stl_bal_ms, par_bal_ms, par_bal_ms, false, bal_ok
+        "Перетин множин (m ~ n)", "50k vs 50k", stl_bal_ms, par_bal_ms, par_bal_ms, false,
+        bal_inter_ok && bal_union_ok && bal_diff_ok
     });
 }
 
