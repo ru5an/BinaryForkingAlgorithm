@@ -55,6 +55,14 @@ void print_section_header(const std::string& title) {
     std::cout << "========================================================================\n";
 }
 
+const char* status_tag(bool ok) {
+    return ok ? "[УСПІХ]" : "[ПОМИЛКА]";
+}
+
+const char* short_status_tag(bool ok) {
+    return ok ? "[ОК]" : "[ПОМИЛКА]";
+}
+
 // =============================================================================
 // БЛОК 1: Паралельна генерація випадкових перестановок (розділ 3.1)
 // =============================================================================
@@ -84,7 +92,7 @@ void test_random_permutation(std::vector<BenchmarkRow>& summary) {
         if (sorted_check[i] != i) integrity_ok = false;
     }
     assert(integrity_ok);
-    std::cout << "  Перевірка цілісності: [УСПІХ]\n\n";
+    std::cout << "  Перевірка цілісності: " << status_tag(integrity_ok) << "\n\n";
 
     // 1.2 Статистичний тест рівномірності (n = 3, 600 000 запусків)
     std::cout << "[1.2] Статистичний тест на рівномірність (n = 3, 600 000 запусків):\n";
@@ -156,7 +164,8 @@ void test_random_permutation(std::vector<BenchmarkRow>& summary) {
               << (swap_ms / total_ms * 100.0) << " %)\n";
     std::cout << "  Паралельний повний час:         " << total_ms << " мс\n";
     std::cout << "  Прискорення фази / повне:       " << (seq_ms / swap_ms) << "x / "
-              << (seq_ms / total_ms) << "x  [УСПІХ]\n";
+              << (seq_ms / total_ms) << "x\n";
+    std::cout << "  Перевірка цілісності (сума):    " << status_tag(bench_ok) << "\n";
 
     summary.push_back({
         "Випадкові перестановки", "n = 10 000 000", seq_ms, swap_ms, total_ms, true, integrity_ok && bench_ok
@@ -191,8 +200,8 @@ void test_list_contraction(std::vector<BenchmarkRow>& summary) {
     parallel_list_contraction(demo_nodes);
     Node* root = parallel_list_ranking(demo_nodes);
 
-    assert(root != nullptr && root->name == 'A');
-    bool demo_ok = true;
+    bool demo_ok = (root != nullptr && root->name == 'A');
+    assert(demo_ok);
     for (size_t i = 0; i < demo_nodes.size(); ++i) {
         uint64_t exp_prev = static_cast<uint64_t>(i);
         uint64_t exp_next = static_cast<uint64_t>(demo_nodes.size() - 1 - i);
@@ -206,7 +215,7 @@ void test_list_contraction(std::vector<BenchmarkRow>& summary) {
     std::cout << "  Дерево залежностей:\n";
     print_dependency_tree(root, "  ");
     for (Node* p : demo_nodes) delete p;
-    std::cout << "  Статус: [УСПІХ]\n\n";
+    std::cout << "  Перевірка рангів і кореня: " << status_tag(demo_ok) << "\n\n";
 
     // 2.2 Порівняльний тест продуктивності (n = 100 000 вузлів)
     const size_t n_list = 100'000;
@@ -259,7 +268,7 @@ void test_list_contraction(std::vector<BenchmarkRow>& summary) {
     std::cout << "  Паралельне призначення пріоритетів:  " << pri_ms << " мс\n";
     std::cout << "  Паралельне стиснення + розгортання:  " << contract_rank_ms << " мс\n";
     std::cout << "  Паралельний повний час:              " << total_ms << " мс\n";
-    std::cout << "  Перевірка всіх " << n_list << " рангів:       [УСПІХ]\n";
+    std::cout << "  Перевірка всіх " << n_list << " рангів:       " << status_tag(large_ok) << "\n";
 
     summary.push_back({
         "Стиснення/ранжування списків", "n = 100 000", seq_ms, contract_rank_ms, total_ms, true, demo_ok && large_ok
@@ -365,10 +374,12 @@ void test_tree_contraction_and_parser(std::vector<BenchmarkRow>& summary) {
     BuiltTree ex = build_section_3_2_tree();
     int64_t seq_ex = evaluate_sequential(ex.nodes, ex.root_id);
     ContractionStats par_ex = parallel_tree_contraction(ex.nodes, ex.root_id, ex.leaf_ids, false, 0, true);
-    assert(par_ex.result == 52 && seq_ex == 52);
-    std::cout << "  Фінальна функція на листку " << ex.nodes[par_ex.surviving_leaf_id].name
+    bool ex_ok = (par_ex.result == 52 && seq_ex == 52 && par_ex.surviving_leaf_id >= 0);
+    assert(ex_ok);
+    std::string ex_leaf_name = (par_ex.surviving_leaf_id >= 0) ? ex.nodes[par_ex.surviving_leaf_id].name : "?";
+    std::cout << "  Фінальна функція на листку " << ex_leaf_name
               << ": f(x) = " << par_ex.final_func.to_string()
-              << ", f(5) = " << par_ex.result << " [УСПІХ]\n\n";
+              << ", f(5) = " << par_ex.result << " " << status_tag(ex_ok) << "\n\n";
 
     // 3.2 Тестування рядкового парсера та 50 випадкових дерев
     std::cout << "[3.2] Перевірка парсера рядкових виразів та 50 випадкових дерев:\n";
@@ -381,6 +392,7 @@ void test_tree_contraction_and_parser(std::vector<BenchmarkRow>& summary) {
         {"-5 + 2 * (-3 + 7)", 3},
         {"42", 42},
     };
+    bool parser_ok = true;
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         ParsedExpressionTree p = parse_arithmetic_expression(cases[i].expr);
         if (i == 0) {
@@ -389,17 +401,22 @@ void test_tree_contraction_and_parser(std::vector<BenchmarkRow>& summary) {
         }
         int64_t s = evaluate_sequential(p.nodes, p.root_id);
         ContractionStats r = parallel_tree_contraction(p.nodes, p.root_id, p.leaf_ids, true, 100ULL + i, false);
-        assert(s == cases[i].expected && r.result == cases[i].expected);
-        std::cout << "  \"" << cases[i].expr << "\" = " << r.result << " [ОК]\n";
+        bool case_ok = (s == cases[i].expected && r.result == cases[i].expected);
+        if (!case_ok) parser_ok = false;
+        assert(case_ok);
+        std::cout << "  \"" << cases[i].expr << "\" = " << r.result << " " << short_status_tag(case_ok) << "\n";
     }
+    bool rnd_ok = true;
     for (int t = 1; t <= 50; ++t) {
         int nl = (t == 1) ? 1 : t * 20;
         BuiltTree rnd = build_random_expr_tree(nl, 1000ULL + t);
         int64_t s = evaluate_sequential(rnd.nodes, rnd.root_id);
         ContractionStats r = parallel_tree_contraction(rnd.nodes, rnd.root_id, rnd.leaf_ids, true, 5000ULL + t, false);
-        assert(r.result == s && r.total_rakes == nl - 1);
+        bool tree_ok = (r.result == s && r.total_rakes == nl - 1);
+        if (!tree_ok) rnd_ok = false;
+        assert(tree_ok);
     }
-    std::cout << "  50 випадкових дерев (1..1000 листків): [УСПІХ]\n\n";
+    std::cout << "  50 випадкових дерев (1..1000 листків): " << status_tag(rnd_ok) << "\n\n";
 
     // 3.3 Вироджене дерево-ланцюг (200 000 листків)
     const int n_chain = 200'000;
@@ -411,17 +428,19 @@ void test_tree_contraction_and_parser(std::vector<BenchmarkRow>& summary) {
     double seq_chain_ms = elapsed_ms(tc0, tc1);
 
     ContractionStats par_chain = parallel_tree_contraction(chain.nodes, chain.root_id, chain.leaf_ids, true, 777, false);
-    assert(par_chain.result == seq_chain);
+    bool chain_ok = (par_chain.result == seq_chain && par_chain.total_rakes == n_chain - 1);
+    assert(chain_ok);
     double par_chain_total = par_chain.label_time_ms + par_chain.contract_time_ms;
 
     std::cout << "  Стартових потоків: " << par_chain.initial_ready_count
               << " | Послідовний: " << seq_chain_ms << " мс"
               << " | Розмітка: " << par_chain.label_time_ms << " мс"
               << " | Стиснення: " << par_chain.contract_time_ms << " мс"
-              << " | Прискорення фази: " << (seq_chain_ms / par_chain.contract_time_ms) << "x [УСПІХ]\n\n";
+              << " | Прискорення фази: " << (seq_chain_ms / par_chain.contract_time_ms) << "x\n"
+              << "  Збіг з послідовним еталоном: " << status_tag(chain_ok) << "\n\n";
 
     summary.push_back({
-        "Стиснення дерев (ланцюг)", "200 000 листків", seq_chain_ms, par_chain.contract_time_ms, par_chain_total, true, true
+        "Стиснення дерев (ланцюг)", "200 000 листків", seq_chain_ms, par_chain.contract_time_ms, par_chain_total, true, chain_ok
     });
 
     // 3.4 Велике випадкове дерево (500 000 листків)
@@ -434,17 +453,20 @@ void test_tree_contraction_and_parser(std::vector<BenchmarkRow>& summary) {
     double seq_large_ms = elapsed_ms(tl0, tl1);
 
     ContractionStats par_large = parallel_tree_contraction(large.nodes, large.root_id, large.leaf_ids, true, 8888, false);
-    assert(par_large.result == seq_large);
+    bool large_ok = (par_large.result == seq_large && par_large.total_rakes == n_large - 1);
+    assert(large_ok);
     double par_large_total = par_large.label_time_ms + par_large.contract_time_ms;
 
     std::cout << "  Стартових потоків: " << par_large.initial_ready_count
               << " | Послідовний: " << seq_large_ms << " мс"
               << " | Розмітка: " << par_large.label_time_ms << " мс"
               << " | Стиснення: " << par_large.contract_time_ms << " мс"
-              << " | Прискорення фази: " << (seq_large_ms / par_large.contract_time_ms) << "x [УСПІХ]\n";
+              << " | Прискорення фази: " << (seq_large_ms / par_large.contract_time_ms) << "x\n"
+              << "  Збіг з послідовним еталоном: " << status_tag(large_ok) << "\n";
 
     summary.push_back({
-        "Стиснення дерев (випадкове)", "500 000 листків", seq_large_ms, par_large.contract_time_ms, par_large_total, true, true
+        "Стиснення дерев (випадкове)", "500 000 листків", seq_large_ms, par_large.contract_time_ms, par_large_total, true,
+        ex_ok && parser_ok && rnd_ok && large_ok
     });
 }
 
@@ -456,13 +478,20 @@ void test_parallel_sorting(std::vector<BenchmarkRow>& summary) {
 
     // 4.1 Контрольний приклад (n = 12)
     std::vector<int> small_arr = { 12, 2, 4, 3, 5, 10, 1, 9, 11, 7, 6, 8 };
+    std::vector<int> small_expected = small_arr;
+    std::sort(small_expected.begin(), small_expected.end());
+    std::cout << "[4.1] Контрольний масив (n = 12): ";
+    for (int x : small_arr) std::cout << x << " ";
+    std::cout << "\n";
+
     SortConfig small_cfg;
     small_cfg.threshold = 3;
     comparison_sort(small_arr, small_cfg);
-    assert(std::is_sorted(small_arr.begin(), small_arr.end()));
-    std::cout << "[4.1] Контрольний масив (n = 12): ";
+    bool small_ok = (small_arr == small_expected);
+    assert(small_ok);
+    std::cout << "      Відсортований масив: ";
     for (int x : small_arr) std::cout << x << " ";
-    std::cout << "[УСПІХ]\n\n";
+    std::cout << " " << status_tag(small_ok) << "\n\n";
 
     // 4.2 Порівняльний бенчмарк (n = 1 000 000)
     const size_t n_sort = 1'000'000;
@@ -501,10 +530,10 @@ void test_parallel_sorting(std::vector<BenchmarkRow>& summary) {
               << (seq_ms / tbb_ms) << "x)\n";
     std::cout << "  Реалізований sample sort (threshold=10k):" << par_ms << " мс (відн. std::sort "
               << (seq_ms / par_ms) << "x)\n";
-    std::cout << "  Поелементна верифікація:                [УСПІХ]\n";
+    std::cout << "  Поелементна верифікація:                " << status_tag(ok) << "\n";
 
     summary.push_back({
-        "Вибіркове сортування", "n = 1 000 000", seq_ms, par_ms, par_ms, false, ok
+        "Вибіркове сортування", "n = 1 000 000", seq_ms, par_ms, par_ms, false, small_ok && ok
     });
 }
 
@@ -539,13 +568,14 @@ void test_set_set_operations(std::vector<BenchmarkRow>& summary) {
     std::vector<int> exp_inter = { 1, 8, 11 };
     std::vector<int> exp_union = { 1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15 };
     std::vector<int> exp_diff = { 3, 4, 6, 10, 12, 13, 15 };
-    assert(par_inter == exp_inter && par_union == exp_union && par_diff == exp_diff);
+    bool demo_ok = (par_inter == exp_inter && par_union == exp_union && par_diff == exp_diff);
+    assert(demo_ok);
 
     std::cout << "[5.1] Контрольний приклад (|S1| = 10, |S2| = 6):\n";
     std::cout << "  Перетин:    "; for (int x : par_inter) std::cout << x << " "; std::cout << "\n";
     std::cout << "  Об'єднання: "; for (int x : par_union) std::cout << x << " "; std::cout << "\n";
     std::cout << "  Різниця:    "; for (int x : par_diff) std::cout << x << " "; std::cout << "\n";
-    std::cout << "  Статус: [УСПІХ]\n\n";
+    std::cout << "  Перевірка результатів: " << status_tag(demo_ok) << "\n\n";
 
     // 5.2 Асиметричний пакетний режим (n ~ 100 000, m ~ 1 000)
     std::vector<int> bigA = make_sorted_unique_set(120'000, 500'000, 111);
@@ -569,7 +599,8 @@ void test_set_set_operations(std::vector<BenchmarkRow>& summary) {
 
     std::vector<int> check_inter;
     flatten_tree(par_inter_tree, check_inter);
-    assert(check_inter == stl_inter);
+    bool inter_ok = (check_inter == stl_inter);
+    assert(inter_ok);
 
     std::set_union(bigA.begin(), bigA.end(), smallB.begin(), smallB.end(), std::back_inserter(stl_union));
     auto tpu0 = Clock::now();
@@ -578,7 +609,8 @@ void test_set_set_operations(std::vector<BenchmarkRow>& summary) {
     double par_union_ms = elapsed_ms(tpu0, tpu1);
     std::vector<int> check_union;
     flatten_tree(par_union_tree, check_union);
-    assert(check_union == stl_union);
+    bool union_ok = (check_union == stl_union);
+    assert(union_ok);
 
     std::set_difference(bigA.begin(), bigA.end(), smallB.begin(), smallB.end(), std::back_inserter(stl_diff));
     auto tpd0 = Clock::now();
@@ -587,17 +619,19 @@ void test_set_set_operations(std::vector<BenchmarkRow>& summary) {
     double par_diff_ms = elapsed_ms(tpd0, tpd1);
     std::vector<int> check_diff;
     flatten_tree(par_diff_tree, check_diff);
-    assert(check_diff == stl_diff);
+    bool diff_ok = (check_diff == stl_diff);
+    assert(diff_ok);
 
     std::cout << "  Перетин:    STL=" << stl_inter_ms << " мс | WBB-паралельно=" << par_inter_ms
-              << " мс (спільних: " << check_inter.size() << ") [ОК]\n";
+              << " мс (спільних: " << check_inter.size() << ") " << short_status_tag(inter_ok) << "\n";
     std::cout << "  Об'єднання: WBB-паралельно=" << par_union_ms
-              << " мс (всього: " << check_union.size() << ") [ОК]\n";
+              << " мс (всього: " << check_union.size() << ") " << short_status_tag(union_ok) << "\n";
     std::cout << "  Різниця:    WBB-паралельно=" << par_diff_ms
-              << " мс (залишилось: " << check_diff.size() << ") [ОК]\n\n";
+              << " мс (залишилось: " << check_diff.size() << ") " << short_status_tag(diff_ok) << "\n\n";
 
     summary.push_back({
-        "Перетин множин (m << n)", "100k vs 1k", stl_inter_ms, par_inter_ms, par_inter_ms, false, true
+        "Перетин множин (m << n)", "100k vs 1k", stl_inter_ms, par_inter_ms, par_inter_ms, false,
+        demo_ok && inter_ok && union_ok && diff_ok
     });
 
     // 5.3 Збалансований режим (n ~ 50 000, m ~ 50 000)
@@ -619,15 +653,16 @@ void test_set_set_operations(std::vector<BenchmarkRow>& summary) {
 
     std::vector<int> check_bal_inter;
     flatten_tree(par_bal_tree, check_bal_inter);
-    assert(check_bal_inter == stl_bal_inter);
+    bool bal_ok = (check_bal_inter == stl_bal_inter);
+    assert(bal_ok);
 
     std::cout << "[5.3] Збалансований режим (|S1| = " << balA.size()
               << ", |S2| = " << balB.size() << "):\n";
     std::cout << "  Перетин: STL=" << stl_bal_ms << " мс | WBB-паралельно=" << par_bal_ms
-              << " мс (спільних: " << check_bal_inter.size() << ") [УСПІХ]\n";
+              << " мс (спільних: " << check_bal_inter.size() << ") | Збіг з STL: " << status_tag(bal_ok) << "\n";
 
     summary.push_back({
-        "Перетин множин (m ~ n)", "50k vs 50k", stl_bal_ms, par_bal_ms, par_bal_ms, false, true
+        "Перетин множин (m ~ n)", "50k vs 50k", stl_bal_ms, par_bal_ms, par_bal_ms, false, bal_ok
     });
 }
 
@@ -715,10 +750,13 @@ void run_interactive_expression_evaluator() {
             bool trace = (parsed.leaf_ids.size() <= 16);
             ContractionStats par = parallel_tree_contraction(
                 parsed.nodes, parsed.root_id, parsed.leaf_ids, true, 42, trace);
-            assert(par.result == seq_val);
+            bool match = (par.result == seq_val && par.surviving_leaf_id >= 0);
+            assert(match);
+            std::string leaf_name = (par.surviving_leaf_id >= 0) ? parsed.nodes[par.surviving_leaf_id].name : "?";
             std::cout << "  Фінальна функція: f(x) = " << par.final_func.to_string()
-                      << " на листку " << parsed.nodes[par.surviving_leaf_id].name
-                      << " -> результат = " << par.result << " (еталон: " << seq_val << ") [УСПІХ]\n";
+                      << " на листку " << leaf_name
+                      << " -> результат = " << par.result << " (еталон: " << seq_val << ") "
+                      << status_tag(match) << "\n";
         } catch (const std::exception& e) {
             std::cout << "  [ПОМИЛКА ПАРСИНГУ]: " << e.what() << "\n";
         }
@@ -742,7 +780,8 @@ int main() {
     test_parallel_sorting(summary);
     test_set_set_operations(summary);
     print_comparative_summary(summary);
-    run_interactive_expression_evaluator();
+    //run_interactive_expression_evaluator();
 
-    return 0;
+    bool all_passed = std::all_of(summary.begin(), summary.end(), [](const BenchmarkRow& r) { return r.passed; });
+    return all_passed ? 0 : 1;
 }
